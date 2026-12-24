@@ -1,0 +1,25 @@
+# Hy4.1-flash on DGX Spark (GB10, sm_121): vLLM with my patch on public parts.
+ARG BASE_IMAGE=lmsysorg/sglang@sha256:ee7b5f2e97a68a122f172f26bbb6bc76f7f3e505999f302059364fd4d44eefaf
+FROM ${BASE_IMAGE}
+ENV VIRTUAL_ENV=/opt/sglang PATH=/opt/sglang/bin:$PATH
+# The aarch64 vLLM wheel matching these sources.
+ARG WHEEL_COMMIT=5443de9e975463966b139b7d0432f074b3f0cfc2
+COPY engine/requirements /tmp/nemochonk-requirements
+RUN uv pip install --python /opt/sglang/bin/python \
+      --index https://download.pytorch.org/whl/cu132 --index-strategy unsafe-best-match \
+      'torch==2.14.0+cu132' 'torchvision==0.29.2' 'torchaudio==2.11.1' \
+ && uv pip install --python /opt/sglang/bin/python \
+      -r /tmp/nemochonk-requirements/cuda.txt \
+      "https://wheels.vllm.ai/${WHEEL_COMMIT}/vllm-0.35.0rc1.dev1031%2Bg5443de9e9-cp311-abi3-manylinux_2_28_aarch64.whl"
+# The vLLM Python sources with my patch, laid over the wheel.
+COPY engine/vllm /tmp/fork-vllm
+RUN cp -a /tmp/fork-vllm/. "$(python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')/vllm/" \
+ && rm -rf /tmp/fork-vllm
+# FlashInfer's NVFP4 expert kernel for sm_121a (same patched build as my Mistral 5 Nano recipe). Built here because
+# compiling it with the model loaded runs the Spark out of memory.
+COPY scripts/patch-flashinfer.py /tmp/patch-flashinfer.py
+ENV CUDA_HOME=/usr/local/cuda-13.0 TORCH_CUDA_ARCH_LIST=12.1 FLASHINFER_CUDA_ARCH_LIST=12.1a MAX_JOBS=2
+RUN python /tmp/patch-flashinfer.py \
+ && python -c 'from flashinfer.jit.fused_moe import gen_cutlass_fused_moe_sm120_module; gen_cutlass_fused_moe_sm120_module().build(verbose=False)'
+WORKDIR /engine
+ENTRYPOINT ["python", "-m", "vllm.entrypoints.cli.main"]
