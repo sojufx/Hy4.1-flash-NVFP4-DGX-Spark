@@ -1,4 +1,4 @@
-# Hy4.1-flash NVFP4 on One DGX Spark: ~30 tok/s single, ~66 tok/s at 4 users
+# Hy4.1-flash NVFP4 on One DGX Spark: ~40 tok/s on code, ~51 tok/s at 4 users (thinking off)
 
 This is my setup for running [Tencent's Hy4.1-flash](https://huggingface.co/tencent/Hy4.1-flash) on a single NVIDIA DGX Spark (GB10, 128 GB), using the NVFP4 checkpoint [RadixArk/Hy4.1-flash-NVFP4](https://huggingface.co/RadixArk/Hy4.1-flash-NVFP4) and vLLM with my patch.
 
@@ -11,7 +11,18 @@ Vision, tool calling, reasoning and the DFly drafter work, with 4 users at 131K 
 
 ## Speed
 
-Decode tok/s on one DGX Spark, 24 December 2026, one run each. 512 output tokens, temperature 0, reasoning on. One user is the decode rate after the first token. 4 users is all tokens from 4 simultaneous requests divided by wall time.
+Decode tok/s on one DGX Spark, 24 December 2026, 512 output tokens at most, temperature 0. One user is the decode rate after the first token. 4 users is all tokens from 4 simultaneous requests divided by wall time. Raw results are in [`results/`](results/).
+
+**Thinking off** ([`eval/nothink.py`](eval/nothink.py), 2-3 short prompts per kind, one pass):
+
+| Draft tokens | Code | JSON | HTML | Prose | 4 users, mixed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| **3 (default)** | **39.4** | **39.6** | **42.7** | **21.8** | **51.3** |
+| 7 (`DRAFT=7`) | 40.4 | 42.3 | 50.3 | 17.2 | 43.0 |
+
+The drafter guesses code and markup much better than prose, so speed depends on what the model writes. `DRAFT=7` helps if one user mostly writes HTML or JSON; 3 is better for prose and for several users.
+
+**Thinking on** (`eval/checks.py bench`, one run each):
 
 | Setup | One user, code / prose | 4 users, code / prose |
 | --- | ---: | ---: |
@@ -19,17 +30,9 @@ Decode tok/s on one DGX Spark, 24 December 2026, one run each. 512 output tokens
 | 4-bit dense layers, 2 draft tokens | 28.8 / 27.4 | 67.1 / 61.3 |
 | **4-bit dense layers, 3 draft tokens (default)** | **29.2 / 25.9** | **66.0 / 64.4** |
 
-**With reasoning off** (default settings, short prompts from [`eval/nothink.py`](eval/nothink.py), up to 512 tokens):
-
-| Code | JSON | HTML | Prose | 4 users, mixed |
-| ---: | ---: | ---: | ---: | ---: |
-| 39.4 | 39.6 | 42.7 | 21.8 | 51.3 |
-
-The drafter guesses plain code and markup much better than reasoning text or prose, so speed depends on what the model is writing. Raw results are in [`results/`](results/).
-
 **The speed of this model on a Spark is set by how many bytes each step reads.** On one 8,192 × 4,096 layer, a BF16 multiply took about 295 µs and FlashInfer's 4-bit-weight kernel for this chip took 86 µs. vLLM picks a different kernel on GB10, which failed at load on my Spark (driver 580), so the patch selects this one directly.
 
-**Fewer draft tokens suit this chip when reasoning is on.** Each draft token wakes up to 16 more experts per layer. With 7 drafts, the last three were accepted 6% of the time or less. For plain code with reasoning off, a higher `DRAFT` may be faster; I haven't tested that.
+**Fewer draft tokens suit this chip when thinking is on.** Each draft token wakes up to 16 more experts per layer. With 7 drafts, the last three were accepted 6% of the time or less.
 
 The smaller dense layers also leave room for about 1.09M tokens of KV cache, up from about 0.3M.
 

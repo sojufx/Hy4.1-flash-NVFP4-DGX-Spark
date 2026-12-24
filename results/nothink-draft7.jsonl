@@ -1,0 +1,5 @@
+{"case": "code", "users": 1, "tok_s": 40.4, "each": [43.5, 41.9, 35.8]}
+{"case": "json", "users": 1, "tok_s": 42.3, "each": [46.0, 38.6]}
+{"case": "html", "users": 1, "tok_s": 50.3, "each": [42.5, 58.2]}
+{"case": "prose", "users": 1, "tok_s": 17.2, "each": [16.0, 18.5]}
+{"case": "mixed", "users": 4, "total_tok_s": 43.0}
